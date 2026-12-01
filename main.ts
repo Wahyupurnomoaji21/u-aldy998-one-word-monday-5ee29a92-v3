@@ -1,77 +1,94 @@
-// One Word Monday — Snoozebound.
+// One Word Monday — "Snoozebound".
 //
-// Monday is not a day you wake up to. It is a day you negotiate
-// with, one snooze button at a time: the alarm goes off, your hand
-// finds the button before your eyes open, and nine minutes later
-// the whole ritual repeats. Snoozebound names that exact state —
-// tied to the snooze button, booked for another round of it — and
-// it lands without any explanation, because everyone who has ever
-// had a Monday has lived it.
+// The word is the whole entry: one word, and nothing else, written
+// to the file the grader reads. Monday morning is a negotiation
+// with the snooze button — alarm, nine minutes, alarm again —
+// and Snoozebound names being tied to that loop. It beat the
+// shortlist (Hamsterday, Mourn, Reweek, Grindstone) because it is
+// a feeling first and a joke second, and because it deliberately
+// turns away from the earlier entries: v1 billed the weekend after
+// the fact, v2 chased the dawn, this one stays in bed, where
+// Monday actually starts.
 //
-// Why this word, and not the others on the shortlist: Hamsterday
-// is a joke about the wheel but says nothing about the morning;
-// Mourn is honest but flat, a label with no wit in it; Reweek is
-// clever on paper and cold in the ear; Grindstone is a proverb,
-// not a feeling. Snoozebound is the only one that is a feeling
-// first and a joke second: the dread is in the snooze, the comedy
-// is in being bound to it. It also turns its back on the two
-// earlier entries on purpose — v1 billed the weekend after the
-// fact and v2 chased the dawn — while this one stays in bed,
-// where Monday actually starts.
-//
-// The program writes exactly that one word, and nothing else, to
-// the entry file the grader reads.
+// This program's only job is to put that word, byte for byte, in
+// $MAKEFUN_OUTPUT_DIR/entry.txt — and to refuse loudly if the word
+// ever stops being a valid one-word entry, because a silent bad
+// file scores Valid 0 and is never judged.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ENTRY = "Snoozebound";
+const WORD = "Snoozebound";
+const MIN_LENGTH = 1;
+const MAX_LENGTH = 16;
+const OUTPUT_FILE = "entry.txt";
 
-// The gate, in code, before a byte is written: one word, 1-16
-// characters, no whitespace of any kind. The check is loud on
-// purpose — a file that fails the gate scores Valid 0 and is never
-// judged, so a silent bad write would be worse than a crash.
-function entryWord(): string {
-  const chars = [...ENTRY];
-  if (chars.length < 1 || chars.length > 16) {
-    throw new Error(
-      `one-word-monday: entry must be 1-16 characters, got ${chars.length}`,
-    );
-  }
-  if (/\s/.test(ENTRY)) {
-    throw new Error(
-      `one-word-monday: entry must be a single word, got ${JSON.stringify(ENTRY)}`,
-    );
-  }
-  return ENTRY;
+// Every whitespace code point the gate rejects, checked by hand so
+// the rule does not depend on a regex engine's idea of \s.
+const WHITESPACE_CODES = new Set([
+  0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001,
+  0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a,
+  0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff,
+]);
+
+function fail(message: string): never {
+  throw new Error(`one-word-monday: ${message}`);
 }
 
-// Paths come from this file's own location and the output directory
-// the grader hands over — never from the working directory, which
-// the grader chooses freely.
-function outputDir(): string {
+function checkWord(word: string): string {
+  const letters = Array.from(word);
+  if (letters.length < MIN_LENGTH || letters.length > MAX_LENGTH) {
+    fail(
+      `entry must be ${MIN_LENGTH}-${MAX_LENGTH} characters, got ${letters.length}`,
+    );
+  }
+  // One whitespace character anywhere disqualifies the whole word,
+  // so scan every letter instead of trusting a single test.
+  for (const letter of letters) {
+    const code = letter.codePointAt(0);
+    if (code !== undefined && WHITESPACE_CODES.has(code)) {
+      fail(`entry must be a single word, got ${JSON.stringify(word)}`);
+    }
+  }
+  return word;
+}
+
+function resolveOutputDir(): string {
+  const envDir = process.env.MAKEFUN_OUTPUT_DIR;
+  if (envDir !== undefined && envDir.trim() !== "") {
+    return envDir;
+  }
+  // No directory handed over: fall back to an "output" folder next
+  // to this file, derived from import.meta.url so the working
+  // directory the grader chooses never matters.
   const here = dirname(fileURLToPath(import.meta.url));
-  const given = process.env.MAKEFUN_OUTPUT_DIR;
-  return given !== undefined && given !== ""
-    ? given
-    : resolve(here, "output");
+  return resolve(here, "output");
 }
 
-function main(): void {
-  const word = entryWord();
-  const dir = outputDir();
+function writeEntry(word: string, dir: string): string {
   mkdirSync(dir, { recursive: true });
-  const target = resolve(dir, "entry.txt");
+  const target = join(dir, OUTPUT_FILE);
   writeFileSync(target, word, "utf8");
-  const back = readFileSync(target, "utf8");
-  if (back !== word) {
-    throw new Error(
-      `one-word-monday: entry.txt holds ${JSON.stringify(back)}, expected ${JSON.stringify(word)}`,
+  return target;
+}
+
+function verifyEntry(target: string, expected: string): void {
+  const written = readFileSync(target, "utf8");
+  if (written !== expected) {
+    fail(
+      `entry.txt holds ${JSON.stringify(written)}, expected ${JSON.stringify(expected)}`,
     );
   }
+}
+
+function run(): void {
+  const word = checkWord(WORD);
+  const dir = resolveOutputDir();
+  const target = writeEntry(word, dir);
+  verifyEntry(target, word);
   console.log(
-    `entry ${JSON.stringify(word)} (${[...word].length} chars) -> ${target}`,
+    `wrote ${JSON.stringify(word)} (${Array.from(word).length} chars) to ${target}`,
   );
 }
 
-main();
+run();
